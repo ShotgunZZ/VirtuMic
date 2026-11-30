@@ -26,7 +26,7 @@ final class AudioEngine: ObservableObject {
     private let atomicPeakLevel = ManagedAtomic<UInt32>(0)
     private var levelTimer: Timer?
 
-    private var noiseGateAU: NoiseGateAudioUnit?
+    private var inputProcessingAU: InputProcessingAudioUnit?
     private var eqNode: AVAudioUnitEQ?
     private var compressorNode: AVAudioUnitEffect?
     private var lastProcessingNode: AVAudioNode?
@@ -58,6 +58,7 @@ final class AudioEngine: ObservableObject {
             isRunning = true
             errorMessage = nil
         } catch {
+            stopEngines()
             log.error("[VirtuMic] Engine start failed: \(error.localizedDescription)")
             errorMessage = error.localizedDescription
             isRunning = false
@@ -98,6 +99,14 @@ final class AudioEngine: ObservableObject {
         config.outputDevice = name
         scheduleSave()
         restartEngine()
+    }
+
+    func setChannelRouting(_ routing: ChannelRouting) {
+        guard config.channelRouting != routing else { return }
+        config.channelRouting = routing
+        inputProcessingAU?.setChannelRouting(routing)
+        saveWorkItem?.cancel()
+        saveConfig()
     }
 
     private func restartEngine() {
@@ -158,18 +167,15 @@ final class AudioEngine: ObservableObject {
         var lastNode: AVAudioNode = inputEngine.inputNode
         let format = inputFormat
 
-        // Noise Gate — always attach, control via threshold
-        if let gateNode = makeNoiseGateNode(config: config.noiseGate, sampleRate: Float(sampleRate)) {
-            if let au = gateNode.auAudioUnit as? NoiseGateAudioUnit {
-                noiseGateAU = au
-                if !config.noiseGate.enabled {
-                    au.dsp?.setThreshold(dB: -96)
-                }
-            }
-            inputEngine.attach(gateNode)
-            inputEngine.connect(lastNode, to: gateNode, format: format)
-            lastNode = gateNode
-        }
+        // Input routing and noise gate run before EQ and compression.
+        let (inputProcessingNode, inputProcessingAU) = try makeInputProcessingNode(
+            config: config.noiseGate, sampleRate: Float(sampleRate)
+        )
+        self.inputProcessingAU = inputProcessingAU
+        inputProcessingAU.setChannelRouting(config.channelRouting)
+        inputEngine.attach(inputProcessingNode)
+        inputEngine.connect(lastNode, to: inputProcessingNode, format: format)
+        lastNode = inputProcessingNode
 
         // EQ — always attach, control via bypass
         let eq = AVAudioUnitEQ(numberOfBands: max(config.eq.bands.count, 1))
@@ -353,7 +359,7 @@ final class AudioEngine: ObservableObject {
         lastProcessingNode?.removeTap(onBus: 0)
         inputEngine.stop()
         outputEngine.stop()
-        noiseGateAU = nil
+        inputProcessingAU = nil
         eqNode = nil
         compressorNode = nil
         lastProcessingNode = nil
@@ -371,9 +377,9 @@ final class AudioEngine: ObservableObject {
     func setNoiseGateEnabled(_ enabled: Bool) {
         config.noiseGate.enabled = enabled
         if enabled {
-            noiseGateAU?.dsp?.setThreshold(dB: config.noiseGate.thresholdDB)
+            inputProcessingAU?.dsp?.setThreshold(dB: config.noiseGate.thresholdDB)
         } else {
-            noiseGateAU?.dsp?.setThreshold(dB: -96)
+            inputProcessingAU?.dsp?.setThreshold(dB: -96)
         }
         scheduleSave()
     }
@@ -381,26 +387,26 @@ final class AudioEngine: ObservableObject {
     func setNoiseGateThreshold(_ dB: Float) {
         config.noiseGate.thresholdDB = dB
         if config.noiseGate.enabled {
-            noiseGateAU?.dsp?.setThreshold(dB: dB)
+            inputProcessingAU?.dsp?.setThreshold(dB: dB)
         }
         scheduleSave()
     }
 
     func setNoiseGateAttack(_ time: Float) {
         config.noiseGate.attackTime = time
-        noiseGateAU?.dsp?.setAttack(time: time)
+        inputProcessingAU?.dsp?.setAttack(time: time)
         scheduleSave()
     }
 
     func setNoiseGateRelease(_ time: Float) {
         config.noiseGate.releaseTime = time
-        noiseGateAU?.dsp?.setRelease(time: time)
+        inputProcessingAU?.dsp?.setRelease(time: time)
         scheduleSave()
     }
 
     func setNoiseGateHold(_ time: Float) {
         config.noiseGate.holdTime = time
-        noiseGateAU?.dsp?.setHold(time: time)
+        inputProcessingAU?.dsp?.setHold(time: time)
         scheduleSave()
     }
 
@@ -514,11 +520,18 @@ final class AudioEngine: ObservableObject {
     private func scheduleSave() {
         saveWorkItem?.cancel()
         let item = DispatchWorkItem { [weak self] in
-            guard let self = self else { return }
-            try? self.config.save(to: self.configPath)
+            self?.saveConfig()
         }
         saveWorkItem = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: item)
+    }
+
+    private func saveConfig() {
+        do {
+            try config.save(to: configPath)
+        } catch {
+            log.error("[VirtuMic] Config save failed: \(error.localizedDescription)")
+        }
     }
 }
 
