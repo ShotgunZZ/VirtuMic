@@ -32,6 +32,23 @@ struct DevicePickerView: View {
                 .labelsHidden()
                 .frame(maxWidth: .infinity)
             }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Channel Routing")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                Picker("Channel Routing", selection: Binding(
+                    get: { engine.config.channelRouting },
+                    set: { engine.setChannelRouting($0) }
+                )) {
+                    ForEach(ChannelRouting.allCases, id: \.self) { routing in
+                        Text(routing.title).tag(routing)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .frame(maxWidth: .infinity)
+            }
         }
         .padding(10)
         .background(Color.white.opacity(0.05))

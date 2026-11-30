@@ -38,6 +38,7 @@ struct AudioConfig: Codable {
     var noiseGate: NoiseGateConfig
     var eq: EQConfig
     var compressor: CompressorConfig
+    var channelRouting: ChannelRouting = .stereo
 
     static let validFilterTypes: Set<String> = [
         "parametric", "lowPass", "highPass",
@@ -209,7 +210,7 @@ struct AudioConfig: Codable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(self)
-        try data.write(to: url)
+        try data.write(to: url, options: .atomic)
     }
 
     static var defaultConfig: AudioConfig {
@@ -226,6 +227,19 @@ struct AudioConfig: Codable {
             ]),
             compressor: CompressorConfig(enabled: true, threshold: -20, headRoom: 5, attackTime: 0.01, releaseTime: 0.1, masterGain: 0)
         )
+    }
+}
+
+extension AudioConfig {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        inputDevice = try values.decode(String.self, forKey: .inputDevice)
+        outputDevice = try values.decode(String.self, forKey: .outputDevice)
+        sampleRate = try values.decode(Double.self, forKey: .sampleRate)
+        noiseGate = try values.decode(NoiseGateConfig.self, forKey: .noiseGate)
+        eq = try values.decode(EQConfig.self, forKey: .eq)
+        compressor = try values.decode(CompressorConfig.self, forKey: .compressor)
+        channelRouting = (try? values.decode(ChannelRouting.self, forKey: .channelRouting)) ?? .stereo
     }
 }
 

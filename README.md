@@ -11,7 +11,7 @@ VirtuMic routes audio from any input device through a real-time processing chain
 ## How It Works
 
 ```
-Microphone → Noise Gate → EQ → Compressor → BlackHole → Zoom/Discord/OBS
+Microphone → Channel Routing → Noise Gate → EQ → Compressor → BlackHole → Zoom/Discord/OBS
 ```
 
 VirtuMic runs two audio engines connected by a lock-free ring buffer. The input engine captures and processes your mic audio in real time. The output engine writes the processed audio to BlackHole, which appears as a virtual microphone to other apps.
@@ -40,6 +40,19 @@ BlackHole 2ch will be installed automatically if not already present.
 5. **In your app** (Zoom, Discord, etc.), set the input/microphone to **"BlackHole 2ch"**
 
 Your voice now goes through VirtuMic's processing chain before reaching the other app.
+
+### Channel Routing
+
+In the mixer's **Devices** section, choose how the input reaches the effects and both outputs.
+
+| Mode | Left output | Right output |
+| --- | --- | --- |
+| Stereo (default) | Input 1 | Input 2 |
+| Dual Mono L | Input 1 | Input 1 |
+| Dual Mono R | Input 2 | Input 2 |
+| Mono Mix | Average of inputs 1 and 2 | Average of inputs 1 and 2 |
+
+Routing applies live, and the mixer remembers the last selection. A single-channel input feeds both sides in every mode.
 
 ### Monitoring
 
@@ -98,6 +111,8 @@ For a release build:
 swift build -c release
 .build/release/VirtuMic
 ```
+
+Run the routing and configuration tests with `swift test` using Swift 6 or later.
 
 ## License
 
